@@ -1,0 +1,36 @@
+// Project used by lazygradle's end-to-end suite (tests/e2e). The harness copies it
+// to a temp dir together with the Gradle wrapper from tests/fixtures/sample-project.
+plugins { id 'java' }
+
+repositories { mavenCentral() }
+
+dependencies {
+    testImplementation 'org.junit.jupiter:junit-jupiter:5.11.4'
+    testRuntimeOnly 'org.junit.platform:junit-platform-launcher:1.11.4'
+}
+
+test { useJUnitPlatform() }
+
+tasks.register('hello') {
+    group = 'demo'
+    description = 'Prints a single line and succeeds.'
+    doLast { println 'Hello from orders-service' }
+}
+
+tasks.register('slow') {
+    group = 'demo'
+    description = 'Streams a line every 300ms for a minute; used to test cancel.'
+    doLast {
+        (1..200).each { i ->
+            println "tick ${i}"
+            System.out.flush()
+            Thread.sleep(300)
+        }
+    }
+}
+
+tasks.register('publish') {
+    group = 'demo'
+    description = 'Stands in for a real publish; the default policy asks before running it.'
+    doLast { println 'PUBLISHED-MARKER' }
+}

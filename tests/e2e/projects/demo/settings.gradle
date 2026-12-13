@@ -1,0 +1,7 @@
+rootProject.name = 'orders-service'
+
+// Export LAZYGRADLE_E2E_OFFLINE=1 to run the e2e suite without network access
+// (the JUnit jars must already be in the Gradle cache).
+if (System.getenv('LAZYGRADLE_E2E_OFFLINE') == '1') {
+    gradle.startParameter.offline = true
+}

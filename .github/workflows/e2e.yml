@@ -1,0 +1,88 @@
+name: E2E
+
+# End-to-end suite (tests/e2e): real Gradle, the MCP server, the Neovim plugin in a
+# real Neovim and terminal scenarios in tmux. Runs against the oldest supported
+# Neovim and the current stable one. Captures are uploaded from the stable run.
+
+on:
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: e2e-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  e2e:
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        neovim: [v0.10.4, stable]
+    name: Neovim ${{ matrix.neovim }}
+    env:
+      LAZYGRADLE_E2E_STRICT: "1"
+      LAZYGRADLE_E2E_ONLINE: "1"
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+          cache: pip
+
+      # 17 runs Gradle 7.6 in the version matrix; 21 (listed last, so the default) runs the rest.
+      - name: Set up JDK 17 and 21
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: |
+            17
+            21
+
+      - name: Cache Gradle distributions and dependencies
+        uses: actions/cache@v6
+        with:
+          path: |
+            ~/.gradle/wrapper/dists
+            ~/.gradle/caches
+          key: ${{ runner.os }}-gradle-e2e-${{ hashFiles('tests/e2e/test_gradle_versions.py', 'tests/e2e/projects/demo/build.gradle') }}
+          restore-keys: |
+            ${{ runner.os }}-gradle-e2e-
+
+      - name: Install Neovim ${{ matrix.neovim }}
+        run: |
+          curl -fsSL -o nvim.tar.gz "https://github.com/neovim/neovim/releases/download/${{ matrix.neovim }}/nvim-linux-x86_64.tar.gz" \
+            || curl -fsSL -o nvim.tar.gz "https://github.com/neovim/neovim/releases/download/${{ matrix.neovim }}/nvim-linux64.tar.gz"
+          mkdir -p "$HOME/nvim" && tar -xzf nvim.tar.gz -C "$HOME/nvim" --strip-components=1
+          echo "$HOME/nvim/bin" >> "$GITHUB_PATH"
+
+      - name: Install tmux and ffmpeg
+        run: sudo apt-get update && sudo apt-get install -y tmux ffmpeg
+
+      - name: Install dev dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements-dev.txt
+
+      - name: Run the end-to-end suite
+        run: |
+          nvim --version | head -1
+          if [ "${{ matrix.neovim }}" = "stable" ]; then
+            bash scripts/e2e.sh --capture e2e-captures
+          else
+            bash scripts/e2e.sh
+          fi
+
+      - name: Upload captures
+        if: always() && matrix.neovim == 'stable'
+        uses: actions/upload-artifact@v6
+        with:
+          name: e2e-captures
+          path: e2e-captures
+          if-no-files-found: ignore

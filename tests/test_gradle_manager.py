@@ -65,3 +65,40 @@ def test_output_settings_normalize_bad_input(gm):
     settings = gm.update_output_settings(default_zoom="not-an-int", clipboard_enabled="off")
     assert settings["default_zoom"] == 0
     assert settings["clipboard_enabled"] is False
+
+
+def test_save_is_atomic_and_leaves_no_temp_files(gm, tmp_path):
+    gm.add_project(str(tmp_path))
+    names = sorted(p.name for p in gm.CONFIG_DIR.iterdir())
+    assert "gradle_cache.json" in names and not [n for n in names if n.endswith(".tmp")]
+    assert json.loads(gm.CONFIG_FILE.read_text())["projects"]
+
+
+def test_shared_manager_does_not_write_back_a_stale_snapshot(tmp_path, monkeypatch):
+    """The CLI loads the config, Gradle takes a while, the TUI saves a configuration meanwhile."""
+    monkeypatch.setenv("LAZYGRADLE_CONFIG_DIR", str(tmp_path / "cfg"))
+    a, b = tmp_path / "a", tmp_path / "b"
+    a.mkdir(), b.mkdir()
+    tui = GradleManager()
+    tui.add_project(str(a))
+    cli = GradleManager(shared=True)           # snapshot taken here
+    tui.save_execution_config("build", "nightly", ["-Pci=1"], {})
+    cli.add_project(str(b))                    # ...and written back here
+    saved = GradleManager().config.projects[str(a)].saved_executions
+    assert [s["label"] for s in saved] == ["nightly"]
+
+
+def test_long_lived_manager_keeps_projects_added_by_another_process(tmp_path, monkeypatch):
+    monkeypatch.setenv("LAZYGRADLE_CONFIG_DIR", str(tmp_path / "cfg"))
+    a, b, c = (tmp_path / n for n in "abc")
+    for d in (a, b, c):
+        d.mkdir()
+    tui = GradleManager()
+    tui.add_project(str(a))
+    GradleManager(shared=True).add_project(str(b))
+    tui.set_theme("nord")                      # the TUI saves its own, older view
+    assert set(GradleManager().list_all_projects()) == {str(a), str(b)}
+    # A project the TUI itself removed stays removed.
+    tui.delete_project(str(b))
+    tui.set_theme("dracula")
+    assert set(GradleManager().list_all_projects()) == {str(a)}

@@ -1,0 +1,46 @@
+> Task :app:compileJava UP-TO-DATE
+> Task :app:compileTestJava UP-TO-DATE
+> Task :app:test
+
+com.example.CalculatorTest > dividesByZero() FAILED
+    java.lang.ArithmeticException: / by zero
+        at com.example.Calculator.divide(Calculator.java:9)
+        at com.example.CalculatorTest.dividesByZero(CalculatorTest.java:22)
+
+com.example.CalculatorTest > addsNumbers() FAILED
+    org.opentest4j.AssertionFailedError: expected: <5> but was: <4>
+        at app//org.junit.jupiter.api.AssertionFailureBuilder.build(AssertionFailureBuilder.java:151)
+        at app//org.junit.jupiter.api.AssertionEquals.failNotEqual(AssertionEquals.java:197)
+        at app//com.example.CalculatorTest.addsNumbers(CalculatorTest.java:14)
+
+com.example.ConsoleOnlyTest > flaky() FAILED
+    java.lang.IllegalStateException at ConsoleOnlyTest.java:30
+
+5 tests completed, 3 failed, 1 skipped
+
+> Task :app:test FAILED
+
+FAILURE: Build completed with 2 failures.
+
+1: Task failed with an exception.
+-----------
+* What went wrong:
+Execution failed for task ':app:test'.
+> There were failing tests. See the report at: file:///home/dev/demo/app/build/reports/tests/test/index.html
+
+* Try:
+> Run with --scan to get full insights.
+==============================================================================
+
+2: Task failed with an exception.
+-----------
+* What went wrong:
+Execution failed for task ':lib:test'.
+> There were failing tests. See the report at: file:///home/dev/demo/lib/build/reports/tests/test/index.html
+
+* Try:
+> Run with --scan to get full insights.
+==============================================================================
+
+BUILD FAILED in 1m 3s
+6 actionable tasks: 2 executed, 4 up-to-date

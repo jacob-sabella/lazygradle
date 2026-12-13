@@ -21,6 +21,7 @@ from ui.run_task_with_parameters_modal import RunTaskWithParametersModal
 from ui.confirmation_modal import ConfirmationModal
 from gradle.gradle_manager import GradleManager
 from ui.task_tracker import TaskTracker
+from gradle.run_store import RunStore
 
 
 class GradleProjectTaskViewer(Static):
@@ -87,6 +88,36 @@ class GradleProjectTaskViewer(Static):
         self.run_task_with_params_button = None
         self.task_list_panel = None
         self.task_details_panel = None
+        self.run_store = None
+
+    def _start_run_record(self, task_name, parameters):
+        """Best-effort: record a TUI-started run in the RunStore. Returns its run id or None."""
+        try:
+            if self.run_store is None:
+                self.run_store = RunStore()
+            project_dir = self.gradle_manager.get_selected_project()
+            if not project_dir:
+                return None
+            return self.run_store.create_run(project_dir, task_name, parameters)["run_id"]
+        except Exception as e:
+            logging.error(f"Failed to create run record: {e}")
+            return None
+
+    def _record_run_line(self, run_id, line):
+        """Best-effort: append a raw output line to the run log (called from worker threads)."""
+        if run_id:
+            try:
+                self.run_store.append_output(run_id, line)
+            except Exception as e:
+                logging.error(f"Failed to record run output: {e}")
+
+    def _finish_run_record(self, run_id, status):
+        """Best-effort: mark a run finished. The exit code is only known on success here."""
+        if run_id:
+            try:
+                self.run_store.finish_run(run_id, status, 0 if status == "success" else None)
+            except Exception as e:
+                logging.error(f"Failed to finish run record: {e}")
 
     def compose(self) -> ComposeResult:
         """Compose the task viewer layout.
@@ -777,6 +808,7 @@ class GradleProjectTaskViewer(Static):
 
             tracked_task = self.task_tracker.create_task(self.selected_task.name, [])
             task_id = tracked_task.task_id
+            run_id = self._start_run_record(self.selected_task.name, [])
 
             self.parent_widget.activate_output_tab(task_id=task_id)
             await asyncio.sleep(0.1)
@@ -790,6 +822,7 @@ class GradleProjectTaskViewer(Static):
 
             def on_stdout(line: str):
                 logging.debug(f"Callback stdout: {line}")
+                self._record_run_line(run_id, line)
                 try:
                     loop.call_soon_threadsafe(
                         task_manager.append_output_to_task,
@@ -801,6 +834,7 @@ class GradleProjectTaskViewer(Static):
 
             def on_stderr(line: str):
                 logging.debug(f"Callback stderr: {line}")
+                self._record_run_line(run_id, line)
                 try:
                     loop.call_soon_threadsafe(
                         task_manager.append_output_to_task,
@@ -822,11 +856,17 @@ class GradleProjectTaskViewer(Static):
                     logging.info("Task execution completed")
                     # Check if result indicates an error
                     if result and result.startswith("Error:"):
+                        self._finish_run_record(run_id, "failed")
                         loop.call_soon_threadsafe(self.task_tracker.mark_failed, task_id, result)
                     else:
+                        self._finish_run_record(run_id, "success")
                         loop.call_soon_threadsafe(self.task_tracker.mark_completed, task_id)
+                except asyncio.CancelledError:
+                    self._finish_run_record(run_id, "cancelled")
+                    raise
                 except Exception as e:
                     logging.error(f"Task execution failed: {e}", exc_info=True)
+                    self._finish_run_record(run_id, "failed")
                     loop.call_soon_threadsafe(self.task_tracker.mark_failed, task_id, str(e))
                 finally:
                     self.running_task = None
@@ -900,6 +940,7 @@ class GradleProjectTaskViewer(Static):
 
         tracked_task = self.task_tracker.create_task(self.selected_task.name, parameters, config_label)
         task_id = tracked_task.task_id
+        run_id = self._start_run_record(self.selected_task.name, parameters)
 
         self.parent_widget.activate_output_tab(task_id=task_id)
         await asyncio.sleep(0.1)
@@ -913,6 +954,7 @@ class GradleProjectTaskViewer(Static):
 
         def on_stdout(line: str):
             logging.debug(f"Callback stdout: {line}")
+            self._record_run_line(run_id, line)
             try:
                 loop.call_soon_threadsafe(
                     task_manager.append_output_to_task,
@@ -924,6 +966,7 @@ class GradleProjectTaskViewer(Static):
 
         def on_stderr(line: str):
             logging.debug(f"Callback stderr: {line}")
+            self._record_run_line(run_id, line)
             try:
                 loop.call_soon_threadsafe(
                     task_manager.append_output_to_task,
@@ -947,11 +990,17 @@ class GradleProjectTaskViewer(Static):
                 logging.info("Task with parameters execution completed")
                 # Check if result indicates an error
                 if result and result.startswith("Error:"):
+                    self._finish_run_record(run_id, "failed")
                     loop.call_soon_threadsafe(self.task_tracker.mark_failed, task_id, result)
                 else:
+                    self._finish_run_record(run_id, "success")
                     loop.call_soon_threadsafe(self.task_tracker.mark_completed, task_id)
+            except asyncio.CancelledError:
+                self._finish_run_record(run_id, "cancelled")
+                raise
             except Exception as e:
                 logging.error(f"Task execution failed: {e}", exc_info=True)
+                self._finish_run_record(run_id, "failed")
                 loop.call_soon_threadsafe(self.task_tracker.mark_failed, task_id, str(e))
             finally:
                 self.running_task = None

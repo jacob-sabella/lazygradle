@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.example.lib.ParserSpecTest" tests="2" skipped="0" failures="1" errors="0" timestamp="2026-12-13T10:15:04" hostname="devbox" time="0.02">
+  <properties/>
+  <testcase name="parses nested blocks()" classname="com.example.lib.ParserSpecTest" time="0.015">
+    <failure message="java.lang.AssertionError: Expected &lt;3&gt;, actual &lt;2&gt;." type="java.lang.AssertionError">java.lang.AssertionError: Expected &lt;3&gt;, actual &lt;2&gt;.
+	at org.junit.Assert.fail(Assert.java:89)
+	at kotlin.test.junit.JUnitAsserter.fail(JUnitSupport.kt:56)
+	at kotlin.test.Asserter$DefaultImpls.assertEquals(Assertions.kt:657)
+	at kotlin.test.junit.JUnitAsserter.assertEquals(JUnitSupport.kt:32)
+	at kotlin.test.AssertionsKt__AssertionsKt.assertEquals(Assertions.kt:63)
+	at kotlin.test.AssertionsKt.assertEquals(Unknown Source)
+	at com.example.lib.ParserSpecTest$Nested.check(ParserSpecTest.kt:41)
+	at com.example.lib.ParserSpecTest.parses nested blocks(ParserSpecTest.kt:19)
+</failure>
+  </testcase>
+  <testcase name="parses empty()" classname="com.example.lib.ParserSpecTest" time="0.002"/>
+</testsuite>

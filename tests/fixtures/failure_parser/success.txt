@@ -1,0 +1,7 @@
+> Task :app:compileJava UP-TO-DATE
+> Task :app:processResources NO-SOURCE
+> Task :app:classes UP-TO-DATE
+> Task :app:test
+
+BUILD SUCCESSFUL in 812ms
+4 actionable tasks: 1 executed, 3 up-to-date

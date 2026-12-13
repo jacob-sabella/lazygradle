@@ -1,0 +1,82 @@
+*lazygradle.txt*  Gradle from Neovim via the lazygradle CLI           *lazygradle*
+
+Requires Neovim 0.10+ and the `lazygradle` executable (JSON CLI) in $PATH.
+
+==============================================================================
+SETUP                                                     *lazygradle-setup*
+
+>lua
+    require("lazygradle").setup({
+      executable = "lazygradle",
+      float = { width = 0.9, height = 0.9, border = "rounded" },
+      keymap = "<leader>gg",      -- toggles the TUI; nil for none
+      diagnostics = true,         -- publish failures with vim.diagnostic
+      quickfix = { open_on_failure = true },
+      notify = true,
+      treesitter = false,         -- resolve test method via Treesitter
+    })
+<
+setup() is optional; defaults apply without it.
+
+==============================================================================
+COMMANDS                                                 *lazygradle-commands*
+
+:LazyGradle                                                     *:LazyGradle*
+    Toggle the TUI in a centred floating terminal for the Gradle root of the
+    current buffer. Press `q` in normal mode to hide it; it closes when the
+    TUI exits.
+
+:LazyGradleRun {task} [args...]                              *:LazyGradleRun*
+    Run a task asynchronously. Extra arguments are passed to Gradle. Failures
+    fill the quickfix list (opened on failure) and the 'lazygradle'
+    diagnostic namespace. Task names complete from `lazygradle tasks`.
+    A run the policy denies is reported; one that needs confirmation asks
+    and retries with --yes.
+
+:LazyGradleTasks                                            *:LazyGradleTasks*
+    Pick a saved configuration, recent task or any task via vim.ui.select().
+
+:LazyGradleTestNearest                                *:LazyGradleTestNearest*
+    Run the test at the cursor line (`lazygradle test --line`).
+
+:LazyGradleTestFile                                      *:LazyGradleTestFile*
+    Run the tests in the current file.
+
+:LazyGradleLast                                              *:LazyGradleLast*
+    Re-run the last invocation.
+
+:LazyGradleCancel                                          *:LazyGradleCancel*
+    Cancel the running invocation (SIGINT to the CLI).
+
+:LazyGradleOutput                                          *:LazyGradleOutput*
+    Open the last run's output in a scratch buffer.
+
+:LazyGradleFailures                                      *:LazyGradleFailures*
+    Reload quickfix and diagnostics from `lazygradle failures`.
+
+==============================================================================
+API                                                           *lazygradle-api*
+
+require("lazygradle").setup({opts})
+require("lazygradle").toggle() / run({task, ...}) / pick() / test_nearest()
+require("lazygradle").test_file() / last() / cancel() / output() / failures()
+
+                                                       *lazygradle.statusline()*
+require("lazygradle").statusline()
+    Returns "gradle: idle", "gradle: running {task}", "gradle: ok",
+    "gradle: {n} failed", "gradle: failed" or "gradle: cancelled". Example for
+    lualine: >lua
+        sections = { lualine_x = { require("lazygradle").statusline } }
+<
+                                                  *lazygradle.open_location()*
+require("lazygradle").open_location({file}, {line}, {col})
+    Hide the TUI float and open {file} at {line}/{col} (1-based) in a normal
+    window. The TUI's "o" (open in editor) key calls this through
+    `nvim --server $NVIM --remote-expr` when it runs inside Neovim.
+
+==============================================================================
+HEALTH                                                     *lazygradle-health*
+
+:checkhealth lazygradle
+
+ vim:tw=78:ts=8:ft=help:norl:

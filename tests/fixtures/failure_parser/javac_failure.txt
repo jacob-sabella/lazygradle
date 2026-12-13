@@ -1,0 +1,34 @@
+> Task :app:compileJava FAILED
+/home/dev/demo/app/src/main/java/com/example/App.java:12: error: cannot find symbol
+        Greeter greeter = new Greeter();
+        ^
+  symbol:   class Greeter
+  location: class App
+/home/dev/demo/app/src/main/java/com/example/App.java:12: error: cannot find symbol
+        Greeter greeter = new Greeter();
+                              ^
+  symbol:   class Greeter
+  location: class App
+/home/dev/demo/app/src/main/java/com/example/Util.java:7: warning: [deprecation] Date(int,int,int) in Date has been deprecated
+        return new java.util.Date(2020, 1, 1);
+               ^
+/home/dev/demo/app/src/main/java/com/example/Util.java:20: error: ';' expected
+        int x = 5
+                 ^
+Note: Some input files use unchecked or unsafe operations.
+Note: Recompile with -Xlint:unchecked for details.
+3 errors
+1 warning
+
+FAILURE: Build failed with an exception.
+
+* What went wrong:
+Execution failed for task ':app:compileJava'.
+> Compilation failed; see the compiler error output for details.
+
+* Try:
+> Run with --info option to get more log output.
+> Run with --scan to get full insights.
+
+BUILD FAILED in 2s
+1 actionable task: 1 executed

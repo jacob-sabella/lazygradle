@@ -185,7 +185,8 @@ class GradleWrapper:
     def run_gradle_command(
         self, command: List[str], on_stdout: Optional[Callable[[str], None]] = None,
         on_stderr: Optional[Callable[[str], None]] = None,
-        env_vars: Optional[Dict[str, str]] = None
+        env_vars: Optional[Dict[str, str]] = None,
+        on_process: Optional[Callable[[subprocess.Popen], None]] = None
     ) -> Tuple[Optional[str], Optional[GradleError]]:
         """
         Runs a Gradle command in the project's working directory using the subprocess module.
@@ -195,9 +196,13 @@ class GradleWrapper:
         on_stdout (Optional[Callable[[str], None]]): Optional callback for stdout lines.
         on_stderr (Optional[Callable[[str], None]]): Optional callback for stderr lines.
         env_vars (Optional[Dict[str, str]]): Optional environment variables to merge.
+        on_process (Optional[Callable[[subprocess.Popen], None]]): Optional callback invoked with
+            the Popen object once the process has started (streaming mode only). Lets callers
+            record the pid.
 
         Returns:
         Tuple[Optional[str], Optional[GradleError]]: The output and any error that occurred.
+            On failure, GradleError.error_code is the process exit code (-1 if it never ran).
         """
         try:
             self.logger.debug(
@@ -211,8 +216,8 @@ class GradleWrapper:
                 env.update(env_vars)
 
             # If callbacks are provided, use streaming mode with Popen
-            if on_stdout or on_stderr:
-                return self._run_with_streaming(command, env, on_stdout, on_stderr)
+            if on_stdout or on_stderr or on_process:
+                return self._run_with_streaming(command, env, on_stdout, on_stderr, on_process)
 
             # Otherwise, use the simple subprocess.run approach
             result = subprocess.run(
@@ -249,7 +254,8 @@ class GradleWrapper:
     def _run_with_streaming(
         self, command: List[str], env: dict,
         on_stdout: Optional[Callable[[str], None]],
-        on_stderr: Optional[Callable[[str], None]]
+        on_stderr: Optional[Callable[[str], None]],
+        on_process: Optional[Callable[[subprocess.Popen], None]] = None
     ) -> Tuple[Optional[str], Optional[GradleError]]:
         """
         Runs a command with streaming output via callbacks using threading.
@@ -259,6 +265,8 @@ class GradleWrapper:
         env (dict): Environment variables.
         on_stdout (Optional[Callable[[str], None]]): Callback for stdout lines.
         on_stderr (Optional[Callable[[str], None]]): Callback for stderr lines.
+        on_process (Optional[Callable[[subprocess.Popen], None]]): Callback receiving the
+            started process.
 
         Returns:
         Tuple[Optional[str], Optional[GradleError]]: The output and any error.
@@ -275,6 +283,12 @@ class GradleWrapper:
                 bufsize=1,
                 close_fds=True
             )
+
+            if on_process:
+                try:
+                    on_process(process)
+                except Exception as e:
+                    self.logger.error(f"Error in on_process callback: {e}")
 
             stdout_lines = []
             stderr_lines = []
@@ -336,7 +350,8 @@ class GradleWrapper:
         self, task: str, options: Optional[List[str]] = None,
         on_stdout: Optional[Callable[[str], None]] = None,
         on_stderr: Optional[Callable[[str], None]] = None,
-        env_vars: Optional[Dict[str, str]] = None
+        env_vars: Optional[Dict[str, str]] = None,
+        on_process: Optional[Callable[[subprocess.Popen], None]] = None
     ) -> Tuple[Optional[str], Optional[GradleError]]:
         """
         Runs a custom Gradle task in the project's working directory with optional arguments.
@@ -347,6 +362,8 @@ class GradleWrapper:
         on_stdout (Optional[Callable[[str], None]]): Optional callback for stdout lines.
         on_stderr (Optional[Callable[[str], None]]): Optional callback for stderr lines.
         env_vars (Optional[Dict[str, str]]): Optional environment variables to merge.
+        on_process (Optional[Callable[[subprocess.Popen], None]]): Optional callback receiving
+            the started process (forces streaming mode).
 
         Returns:
         Tuple[str, GradleError]: The output of the Gradle task as a string and an error object if one occurs.
@@ -359,7 +376,8 @@ class GradleWrapper:
             f"Running custom Gradle task: {task} with options: {options} in directory: {self.working_directory}"
         )
         output, error = self.run_gradle_command(
-            command, on_stdout=on_stdout, on_stderr=on_stderr, env_vars=env_vars
+            command, on_stdout=on_stdout, on_stderr=on_stderr, env_vars=env_vars,
+            on_process=on_process
         )
 
         if error:

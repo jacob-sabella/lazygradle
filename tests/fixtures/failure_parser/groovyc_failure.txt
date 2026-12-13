@@ -1,0 +1,25 @@
+> Task :app:compileJava NO-SOURCE
+> Task :app:compileGroovy FAILED
+startup failed:
+/home/dev/demo/app/src/main/groovy/com/example/Report.groovy: 5: unable to resolve class Missing
+ @ line 5, column 9.
+           Missing m = new Missing()
+           ^
+
+/home/dev/demo/app/src/main/groovy/com/example/Report.groovy: 11: Unexpected input: '{' @ line 11, column 22.
+       def render(String s {
+                        ^
+
+2 errors
+
+
+FAILURE: Build failed with an exception.
+
+* What went wrong:
+Execution failed for task ':app:compileGroovy'.
+> Compilation failed; see the compiler error output for details.
+
+* Try:
+> Run with --stacktrace option to get the stack trace.
+
+BUILD FAILED in 3s

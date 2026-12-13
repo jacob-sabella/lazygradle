@@ -14,6 +14,8 @@ Two fixtures matter:
 
 from __future__ import annotations
 
+import os
+import shutil
 import sys
 from pathlib import Path
 
@@ -26,6 +28,37 @@ from gradle.gradle_manager import GradleManager  # noqa: E402
 
 
 SAMPLE_PROJECT_DIR = REPO_ROOT / "tests" / "fixtures" / "sample-project"
+
+
+def _use_a_jdk_gradle_can_run() -> None:
+    """The fixture's Gradle wrapper cannot run on very new JDKs. When the default Java is
+    too new (or missing) and a suitable JDK is installed, point JAVA_HOME at it."""
+    from tests.e2e.harness.sandbox import java_home_for, java_major, java_range, wrapper_version
+
+    version = wrapper_version(SAMPLE_PROJECT_DIR)
+    low, high = java_range(version)
+    current = os.environ.get("JAVA_HOME")
+    if current and low <= (java_major(Path(current)) or 0) <= high:
+        return
+    if not current:
+        java = shutil.which("java")
+        default_home = Path(java).resolve().parents[1] if java else None
+        if default_home and low <= (java_major(default_home) or 0) <= high:
+            return
+    home = java_home_for(version)
+    if home:
+        os.environ["JAVA_HOME"] = str(home)
+
+
+_use_a_jdk_gradle_can_run()
+
+
+@pytest.fixture(autouse=True)
+def isolated_run_state(tmp_path, monkeypatch):
+    """Keep run records (gradle.run_store) out of the user's real state dir."""
+    state = tmp_path / "run-state"
+    monkeypatch.setenv("LAZYGRADLE_STATE_DIR", str(state))
+    return state
 
 
 @pytest.fixture

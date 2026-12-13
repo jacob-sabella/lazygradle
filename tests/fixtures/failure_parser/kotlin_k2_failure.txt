@@ -1,0 +1,23 @@
+> Task :app:checkKotlinGradlePluginConfigurationErrors
+> Task :app:processResources NO-SOURCE
+> Task :app:compileKotlin FAILED
+w: file:///home/dev/demo/app/src/main/kotlin/com/example/Main.kt:3:5 Variable 'unused' is never used
+e: file:///home/dev/demo/app/src/main/kotlin/com/example/Main.kt:8:13 Unresolved reference 'greet'.
+e: file:///home/dev/demo/app/src/main/kotlin/com/example/My%20Service.kt:21:9 Argument type mismatch: actual type is 'kotlin.String', but 'kotlin.Int' was expected.
+e: file:///home/dev/demo/app/src/main/kotlin/com/example/Main.kt:8:13 Unresolved reference 'greet'.
+
+FAILURE: Build failed with an exception.
+
+* What went wrong:
+Execution failed for task ':app:compileKotlin'.
+> A failure occurred while executing org.jetbrains.kotlin.compilerRunner.GradleCompilerRunnerWithWorkers$GradleKotlinCompilerWorkAction
+   > Compilation error. See log for more details
+
+* Try:
+> Run with --stacktrace option to get the stack trace.
+> Run with --info or --debug option to get more log output.
+> Run with --scan to get full insights.
+> Get more help at https://help.gradle.org.
+
+BUILD FAILED in 4s
+3 actionable tasks: 1 executed, 2 up-to-date
