@@ -63,3 +63,23 @@ async def test_theme_persists_to_config(gm_with_sample):
         await pilot.pause()
         await pilot.pause()
         assert app2.theme == "nord"
+
+
+@pytest.mark.asyncio
+async def test_preselected_project_is_honoured(gm, sample_project, tmp_path):
+    """What `lazygradle --project DIR` does before launching the TUI."""
+    other = tmp_path / "other"
+    other.mkdir()
+    gm.add_project(str(other))
+    gm.add_project(str(sample_project))
+    gm.update_project_tasks(str(sample_project))
+    gm.select_project(str(sample_project))
+    app = LazyGradleApp(gm)
+    async with app.run_test(size=(160, 45)) as pilot:
+        await pilot.pause()
+        await pilot.pause()
+        widget = app.query_one(LazyGradleWidget)
+        assert widget.task_tracker.project_path == str(sample_project)
+        assert app.sub_title == sample_project.name
+        viewer = app.query_one(GradleProjectTaskViewer)
+        assert "hello" in {t.name for t in viewer.tasks}

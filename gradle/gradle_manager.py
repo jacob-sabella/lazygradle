@@ -4,7 +4,16 @@ import logging
 from pathlib import Path
 from typing import Optional, Dict, List, Callable
 from datetime import datetime
+import tempfile
+from contextlib import contextmanager
+
+try:
+    import fcntl
+except ImportError:  # Windows
+    fcntl = None
+
 from gradle.gradle_wrapper import GradleWrapper, TaskList, TaskMetadata
+from gradle.paths import project_key
 
 
 class Task:
@@ -82,10 +91,23 @@ class GradleManager:
         "yank_hook": "",
     }
 
-    def __init__(self):
+    def __init__(self, config_dir: Optional[str] = None, shared: bool = False):
         """
         Initialize the GradleManager class, which manages Gradle projects and retains metadata in a config file.
+
+        Parameters:
+        config_dir (Optional[str]): Directory for gradle_cache.json. Defaults to
+            $LAZYGRADLE_CONFIG_DIR if set, else ~/.config/lazygradle.
+        shared (bool): For short-lived users of the config next to a running TUI (the CLI,
+            the MCP server). Before it adds a project or stores a task list, the manager
+            re-reads the file, so a slow Gradle call never writes back a stale snapshot.
         """
+        self.shared = shared
+        self._removed: set = set()
+        config_dir = config_dir or os.environ.get("LAZYGRADLE_CONFIG_DIR")
+        if config_dir:
+            self.CONFIG_DIR = Path(config_dir).expanduser()
+            self.CONFIG_FILE = self.CONFIG_DIR / "gradle_cache.json"
         self.CONFIG_DIR.mkdir(parents=True, exist_ok=True)
         self.logger = self._setup_logger()
         self.config = self._load_config()
@@ -102,37 +124,83 @@ class GradleManager:
         Returns:
         Config: A Config object with Gradle repositories and the currently selected project.
         """
-        if self.CONFIG_FILE.exists():
-            with open(self.CONFIG_FILE, "r") as f:
-                self.logger.debug(f"Loading config from {self.CONFIG_FILE}")
-                data = json.load(f)
-                projects = {
-                    key: Project(
-                        tasks=[Task(**task) for task in value.get("tasks", [])],
-                        metadata=value.get("metadata", {}),
-                        recent_tasks=value.get("recent_tasks", []),
-                        saved_executions=value.get("saved_executions", [])
-                    )
-                    for key, value in data.get("projects", {}).items()
-                }
-                return Config(
-                    projects=projects,
-                    currently_selected=data.get("currently_selected"),
-                    theme=data.get("theme"),
-                    output_settings=self._normalize_output_settings(
-                        data.get("output_settings")
-                    ),
-                )
-        else:
+        data = self._read_config_file()
+        if data is None:
             self.logger.debug(f"No config found, creating a new one at {self.CONFIG_FILE}")
-            return Config(
-                output_settings=self._normalize_output_settings(None),
-            )
+            return Config(output_settings=self._normalize_output_settings(None))
+        selected = data.get("currently_selected")
+        return Config(
+            projects=self._projects_from(data),
+            currently_selected=project_key(selected) if selected else None,
+            theme=data.get("theme"),
+            output_settings=self._normalize_output_settings(data.get("output_settings")),
+        )
+
+    def _read_config_file(self) -> Optional[dict]:
+        if not self.CONFIG_FILE.exists():
+            return None
+        with open(self.CONFIG_FILE, "r") as f:
+            self.logger.debug(f"Loading config from {self.CONFIG_FILE}")
+            data = json.load(f)
+        return data if isinstance(data, dict) else None
+
+    @staticmethod
+    def _projects_from(data: dict) -> Dict[str, Project]:
+        """Projects keyed by their canonical path (older files may hold symlinked paths)."""
+        projects: Dict[str, Project] = {}
+        for key, value in (data.get("projects") or {}).items():
+            projects.setdefault(project_key(key), Project(
+                tasks=[Task(**task) for task in value.get("tasks", [])],
+                metadata=value.get("metadata", {}),
+                recent_tasks=value.get("recent_tasks", []),
+                saved_executions=value.get("saved_executions", []),
+            ))
+        return projects
+
+    @contextmanager
+    def _config_lock(self):
+        """Serialise read-modify-write of the config file across processes."""
+        if fcntl is None:
+            yield
+            return
+        with open(self.CONFIG_DIR / ".gradle_cache.lock", "a+") as handle:
+            fcntl.flock(handle, fcntl.LOCK_EX)
+            try:
+                yield
+            finally:
+                fcntl.flock(handle, fcntl.LOCK_UN)
+
+    def _reload_if_shared(self) -> None:
+        """In shared mode, start the next change from what is on disk now."""
+        if self.shared:
+            try:
+                self.config = self._load_config()
+            except (OSError, ValueError) as error:
+                self.logger.warning(f"Could not re-read {self.CONFIG_FILE}: {error}")
+
+    def _adopt_projects_from_disk(self) -> None:
+        """Keep projects another process added since this manager loaded the file."""
+        try:
+            data = self._read_config_file()
+        except (OSError, ValueError):
+            return
+        if not data:
+            return
+        for key, project in self._projects_from(data).items():
+            if key not in self.config.projects and key not in self._removed:
+                self.config.projects[key] = project
+            elif key in self.config.projects and not self.config.projects[key].tasks:
+                self.config.projects[key].tasks = project.tasks
 
     def _save_config(self) -> None:
         """
         Save the current configuration to the config file.
         """
+        with self._config_lock():
+            self._adopt_projects_from_disk()
+            self._write_config()
+
+    def _write_config(self) -> None:
         config_dict = {
             "projects": {
                 key: {
@@ -149,8 +217,18 @@ class GradleManager:
                 self.config.output_settings
             ),
         }
-        with open(self.CONFIG_FILE, "w") as f:
-            json.dump(config_dict, f, indent=4)
+        # Write to a temp file and rename, so a reader never sees a half-written config.
+        fd, tmp = tempfile.mkstemp(dir=str(self.CONFIG_DIR), prefix=".gradle_cache.", suffix=".tmp")
+        try:
+            with os.fdopen(fd, "w") as f:
+                json.dump(config_dict, f, indent=4)
+            os.replace(tmp, self.CONFIG_FILE)
+        except BaseException:
+            try:
+                os.unlink(tmp)
+            except OSError:
+                pass
+            raise
         self.logger.debug(f"Configuration saved to {self.CONFIG_FILE}")
 
     def _normalize_output_settings(
@@ -196,7 +274,9 @@ class GradleManager:
         Parameters:
         project_dir (str): The directory of the Gradle project.
         """
-        project_dir = os.path.abspath(project_dir)
+        project_dir = project_key(project_dir)
+        self._reload_if_shared()
+        self._removed.discard(project_dir)
         if project_dir not in self.config.projects:
             self.logger.debug(f"Adding new project: {project_dir}")
             self.config.projects[project_dir] = Project()
@@ -217,7 +297,7 @@ class GradleManager:
         Parameters:
         project_dir (str): The directory of the Gradle project to select.
         """
-        project_dir = os.path.abspath(project_dir)
+        project_dir = project_key(project_dir)
         if project_dir in self.config.projects:
             self.logger.debug(f"Selecting {project_dir} as the currently selected project.")
             self.config.currently_selected = project_dir
@@ -235,10 +315,11 @@ class GradleManager:
         Returns:
         bool: True if the project was deleted, False if it didn't exist.
         """
-        project_dir = os.path.abspath(project_dir)
+        project_dir = project_key(project_dir)
         if project_dir in self.config.projects:
             self.logger.debug(f"Deleting project: {project_dir}")
             del self.config.projects[project_dir]
+            self._removed.add(project_dir)
 
             # If this was the currently selected project, clear the selection
             if self.config.currently_selected == project_dir:
@@ -297,6 +378,7 @@ class GradleManager:
         Returns:
         Optional[str]: Error message if an error occurs, else None.
         """
+        project_dir = project_key(project_dir)
         self.logger.debug(f"Updating tasks for project: {project_dir}")
         gradle_manager = GradleWrapper(project_dir)
         task_list: TaskList = gradle_manager.list_all_tasks()
@@ -304,6 +386,10 @@ class GradleManager:
         if not task_list.success:
             return f"Failed to retrieve tasks for project {project_dir}: {task_list.error.error_message}"
 
+        # Listing tasks can take a long time; pick up what changed on disk meanwhile.
+        self._reload_if_shared()
+        if project_dir not in self.config.projects:
+            self.config.projects[project_dir] = Project()
         self.config.projects[project_dir].tasks = [Task(task.name, task.description) for task in task_list.tasks]
         self._save_config()
         self.logger.debug(f"Tasks updated for project {project_dir}")
@@ -356,7 +442,7 @@ class GradleManager:
         Returns:
         Optional[Project]: The Project object containing the task list and metadata, or None if the project does not exist.
         """
-        project_dir = os.path.abspath(project_dir)
+        project_dir = project_key(project_dir)
         return self.config.projects.get(project_dir)
 
     def list_all_projects(self) -> Dict[str, Project]:

@@ -1,0 +1,4 @@
+<?xml version="1.0"?>
+<testsuite name="Broken" tests="1">
+  <testcase name="x" classname="Broken">
+    <failure message="oops"

@@ -204,6 +204,7 @@ class LazyGradleApp(App):
                 ("v  or mouse drag", "visual select; Esc exits"),
                 ("y", "yank the visual selection"),
                 ("yy", "yank the current line"),
+                ("o", "open a failure location in the editor ($NVIM or $LAZYGRADLE_EDITOR_CMD)"),
                 ("+ / -", "readability zoom (not terminal font size)"),
             ]),
             section("Project Manager", [

@@ -1,4 +1,6 @@
+import asyncio
 import logging
+from typing import Optional
 from rich.markup import escape
 from textual.app import ComposeResult
 from textual import events
@@ -10,6 +12,14 @@ from textual.widgets._option_list import Option
 
 from ui.task_tracker import TaskTracker, TaskStatus
 from ui.task_output_viewer import TaskOutputViewer
+from ui.editor_bridge import Location, extract_locations, open_location
+from ui.location_picker_modal import LocationPickerModal
+from gradle.failure_parser import collect_failures, strip_ansi
+
+try:
+    import pyperclip
+except ImportError:
+    pyperclip = None
 
 
 class TaskManagerWidget(Widget):
@@ -21,6 +31,7 @@ class TaskManagerWidget(Widget):
     BINDINGS = [
         Binding("c", "cancel_task", "Cancel"),
         Binding("C", "clear_history", "Clear history"),
+        Binding("o", "open_location", "Open in editor"),
         Binding("ctrl+h", "focus_left_pane", show=False, priority=True),
         Binding("ctrl+j", "focus_down_pane", show=False, priority=True),
         Binding("ctrl+k", "focus_up_pane", show=False, priority=True),
@@ -126,7 +137,7 @@ class TaskManagerWidget(Widget):
         if viewer.visual_mode:
             return "[bold $text-warning]VISUAL[/]  [dim]j/k extend · y yank · Esc exit[/]"
         if in_output:
-            return "[bold $text-accent]OUTPUT[/]  [dim]j/k move · h/l scroll · v visual · yy yank · +/- zoom[/]"
+            return "[bold $text-accent]OUTPUT[/]  [dim]j/k move · h/l scroll · v visual · yy yank · o open · +/- zoom[/]"
         return "[dim]Ctrl+l focuses the output · j/k move · v visual · yy yank[/]"
 
     def _update_output_guide(self) -> None:
@@ -312,6 +323,64 @@ class TaskManagerWidget(Widget):
         if self.output_log:
             self.output_log.focus()
         logging.info(f"Auto-selected task: {task_id}")
+
+    def failure_locations(self) -> list[Location]:
+        """Failure locations parsed from the displayed run's output.
+
+        Scans the project for JUnit reports, which can be slow on a large project: call it
+        off the event loop.
+        """
+        task = self.task_tracker.get_task(self.selected_task_id) if self.selected_task_id else None
+        if not task:
+            return []
+        # The project the run belongs to, which is not always the one selected now.
+        project_dir = getattr(task, "project_dir", None) or getattr(self.task_tracker, "project_path", None)
+        text = strip_ansi("\n".join(TaskOutputViewer._plain_text(ln) for ln in list(task.output_lines)))
+        started = task.start_time.timestamp() if getattr(task, "start_time", None) else None
+        ended = task.end_time.timestamp() + 2.0 if getattr(task, "end_time", None) else None
+        if project_dir:
+            failures = collect_failures(project_dir, text, started, ended)
+        else:
+            from gradle.failure_parser import parse_output
+            failures = parse_output(text)
+        return extract_locations(failures, project_dir)
+
+    def action_open_location(self) -> None:
+        self.run_worker(self._find_and_open(), exclusive=True, group="open-location")
+
+    async def _find_and_open(self) -> None:
+        locations = await asyncio.to_thread(self.failure_locations)
+        if not locations:
+            self._set_output_status("No failure locations in this output", is_error=True)
+            return
+        if len(locations) == 1:
+            await self._open(locations[0])
+            return
+
+        def picked(loc: Optional[Location]) -> None:
+            if loc is not None:
+                self.run_worker(self._open(loc), exclusive=True, group="open-location")
+
+        self.app.push_screen(LocationPickerModal(locations), picked)
+
+    async def _open(self, loc: Location) -> None:
+        result = await asyncio.to_thread(open_location, loc)
+        if result.ok:
+            self._set_output_status(result.message, is_error=False)
+            return
+        copied = ""
+        if pyperclip is not None:
+            try:
+                pyperclip.copy(loc.short)
+                copied = " (copied)"
+            except Exception as error:
+                logging.debug(f"Clipboard copy failed: {error}")
+        text = f"{loc.short}:{loc.col}{copied}"
+        self._set_output_status(
+            text if result.method == "none" else f"{result.message}; {text}",
+            is_error=result.method != "none",
+        )
+        self.app.notify(text, title="Location")
 
     def action_cancel_task(self):
         """Cancel the currently selected running task."""

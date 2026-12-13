@@ -62,3 +62,14 @@ def test_display_name_includes_params_and_label():
     tracker = TaskTracker()
     t = tracker.create_task("build", parameters=["--info"], config_label="ci")
     assert t.get_display_name() == "build --info (ci)"
+
+
+def test_task_remembers_the_project_it_ran_in():
+    from gradle.task_tracker import TaskTracker
+
+    tracker = TaskTracker()
+    tracker.project_path = "/work/a"
+    task = tracker.create_task("test")
+    tracker.project_path = "/work/b"           # the user switches projects
+    assert task.project_dir == "/work/a"
+    assert tracker.create_task("build").project_dir == "/work/b"

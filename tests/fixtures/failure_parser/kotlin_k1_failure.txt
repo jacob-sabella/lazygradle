@@ -1,0 +1,17 @@
+> Task :lib:compileKotlin FAILED
+w: /home/dev/demo/lib/src/main/kotlin/com/example/lib/Parser.kt: (14, 9): Parameter 'flags' is never used
+e: /home/dev/demo/lib/src/main/kotlin/com/example/lib/Parser.kt: (27, 20): Type mismatch: inferred type is String? but String was expected
+e: /home/dev/demo/lib/src/main/kotlin/com/example/lib/Tokens.kt: (3, 1): Expecting a top level declaration
+
+FAILURE: Build failed with an exception.
+
+* What went wrong:
+Execution failed for task ':lib:compileKotlin'.
+> Compilation error. See log for more details
+
+* Try:
+Run with --stacktrace option to get the stack trace. Run with --info or --debug option to get more log output. Run with --scan to get full insights.
+
+* Get more help at https://help.gradle.org
+
+BUILD FAILED in 9s

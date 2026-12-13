@@ -635,3 +635,18 @@ RichLog {
   content-align: left middle;
   height: 3;
 }
+
+/* Location picker modal */
+.location-picker-modal {
+  width: 90;
+  max-width: 95%;
+  height: auto;
+  max-height: 80%;
+  background: $surface;
+  border: thick $primary;
+}
+
+.location-picker-modal OptionList {
+  height: auto;
+  max-height: 20;
+}

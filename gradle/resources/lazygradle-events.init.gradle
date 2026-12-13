@@ -1,0 +1,223 @@
+// LazyGradle structured events. Pass with: gradle -I lazygradle-events.init.gradle <tasks>
+// Prints one line per event to stdout: "##LAZYGRADLE## " + compact JSON.
+// Every version-specific API is guarded so an unsupported API means fewer events, never a failed build.
+
+import org.gradle.api.services.BuildService
+import org.gradle.api.services.BuildServiceParameters
+import org.gradle.tooling.events.FinishEvent
+import org.gradle.tooling.events.OperationCompletionListener
+
+class LgEvents {
+    static final String PREFIX = '##LAZYGRADLE## '
+    static volatile long startNanos = System.nanoTime()
+    static volatile boolean finishEmitted = false
+    static volatile boolean anyFailure = false
+    static volatile String firstFailure = null
+    // Set when this script's body announced the build. On a configuration-cache hit the body
+    // does not run, so the build service (created anew for every build) announces it instead.
+    static volatile boolean announcedByScript = false
+
+    // The compiled script class is cached by the daemon across builds, so static state must be reset per build.
+    static void reset() {
+        startNanos = System.nanoTime()
+        finishEmitted = false
+        anyFailure = false
+        firstFailure = null
+    }
+
+    static synchronized void announce(boolean fromScript) {
+        reset()
+        announcedByScript = fromScript
+        emit('build_started')
+    }
+
+    static synchronized void serviceCreated() {
+        if (announcedByScript) {
+            announcedByScript = false  // this build was already announced by the script body
+        } else {
+            announce(false)
+        }
+    }
+
+    static String esc(String s) {
+        StringBuilder sb = new StringBuilder()
+        for (int i = 0; i < s.length(); i++) {
+            char c = s.charAt(i)
+            switch (c) {
+                case '"': sb.append('\\"'); break
+                case '\\': sb.append('\\\\'); break
+                case '\n': sb.append('\\n'); break
+                case '\r': sb.append('\\r'); break
+                case '\t': sb.append('\\t'); break
+                case '\b': sb.append('\\b'); break
+                case '\f': sb.append('\\f'); break
+                default:
+                    if (c < 0x20 || c == 0x2028 || c == 0x2029) {
+                        sb.append(String.format('\\u%04x', (int) c))
+                    } else {
+                        sb.append(c)
+                    }
+            }
+        }
+        return sb.toString()
+    }
+
+    static String value(Object v) {
+        if (v == null) return 'null'
+        if (v instanceof Boolean || v instanceof Number) return v.toString()
+        return '"' + esc(v.toString()) + '"'
+    }
+
+    static String rootMessage(Throwable t) {
+        Throwable cur = t
+        int depth = 0
+        while (cur != null && cur.cause != null && cur.cause != cur && depth++ < 20) cur = cur.cause
+        return cur == null ? null : firstLine(cur.message ?: cur.toString())
+    }
+
+    static String rootToolingMessage(Object failure) {
+        Object cur = failure
+        int depth = 0
+        while (cur != null && cur.causes && depth++ < 20) cur = cur.causes[0]
+        return cur == null ? null : firstLine(cur.message)
+    }
+
+    static String firstLine(Object msg) {
+        if (msg == null) return null
+        String s = msg.toString().trim()
+        int nl = s.indexOf('\n')
+        return nl >= 0 ? s.substring(0, nl).trim() : s
+    }
+
+    static synchronized void emit(String type, Map<String, Object> fields = [:]) {
+        try {
+            StringBuilder sb = new StringBuilder(PREFIX).append('{"event":"').append(esc(type)).append('"')
+            fields.each { k, v -> sb.append(',"').append(esc(k.toString())).append('":').append(value(v)) }
+            sb.append('}')
+            System.out.println(sb.toString())
+            System.out.flush()
+        } catch (Throwable ignored) {
+        }
+    }
+
+    static long elapsedMs() { return (System.nanoTime() - startNanos).intdiv(1000000L) }
+
+    static void noteFailure(Object msg) {
+        anyFailure = true
+        if (firstFailure == null) firstFailure = firstLine(msg)
+    }
+
+    static void emitFinished(boolean success, String failure) {
+        if (finishEmitted) return
+        finishEmitted = true
+        emit('build_finished', [success: success, failure: failure, duration_ms: elapsedMs()])
+    }
+}
+
+abstract class LgTaskListener implements BuildService<BuildServiceParameters.None>, OperationCompletionListener, AutoCloseable {
+    LgTaskListener() {
+        try {
+            LgEvents.serviceCreated()
+        } catch (Throwable ignored) {
+        }
+    }
+
+    @Override
+    void onFinish(FinishEvent event) {
+        try {
+            if (!event.class.name.contains('TaskFinishEvent')) return
+            def result = event.result
+            String rn = result.class.name
+            String outcome
+            if (rn.contains('TaskFailureResult')) {
+                outcome = 'FAILED'
+                def f = result.failures ? result.failures[0] : null
+                LgEvents.noteFailure(f == null ? 'task failed' : LgEvents.rootToolingMessage(f))
+            } else if (rn.contains('TaskSkippedResult')) {
+                outcome = (result.skipMessage == 'NO-SOURCE') ? 'NO_SOURCE' : 'SKIPPED'
+            } else if (result.fromCache) {
+                outcome = 'FROM_CACHE'
+            } else if (result.upToDate) {
+                outcome = 'UP_TO_DATE'
+            } else {
+                outcome = 'SUCCESS'
+            }
+            LgEvents.emit('task_finished', [path: event.descriptor.taskPath, outcome: outcome,
+                                            duration_ms: result.endTime - result.startTime])
+        } catch (Throwable ignored) {
+        }
+    }
+
+    @Override
+    void close() {
+        // Fallback when Gradle.buildFinished is unavailable (Gradle 9+): infer from observed failures.
+        LgEvents.emitFinished(!LgEvents.anyFailure, LgEvents.firstFailure)
+    }
+}
+
+// Gradle applies init scripts to every build of a composite (buildSrc, included builds).
+// Only the root build reports: the others would announce and finish the build a second time.
+if (gradle.parent == null) {
+
+LgEvents.announce(true)
+
+// Task events.
+try {
+    def service = gradle.sharedServices.registerIfAbsent('lazygradleEvents', LgTaskListener) {}
+    def registry = gradle.services.get(org.gradle.build.event.BuildEventsListenerRegistry)
+    registry.onTaskCompletion(service)
+} catch (Throwable ignored) {
+}
+
+// Listener APIs below are rejected (build fails) when the configuration cache is requested.
+boolean configCacheRequested = false
+try {
+    configCacheRequested = gradle.startParameter.configurationCache.get()
+} catch (Throwable ignored) {
+}
+
+// task_started (beforeTask is not available/supported everywhere; degrade silently).
+if (!configCacheRequested) try {
+    gradle.taskGraph.beforeTask { Task t -> LgEvents.emit('task_started', [path: t.path]) }
+} catch (Throwable ignored) {
+}
+
+// Test events.
+try {
+    gradle.allprojects { p ->
+        p.tasks.withType(Test).configureEach { Test testTask ->
+            try {
+                testTask.addTestListener(new TestListener() {
+                    void beforeSuite(TestDescriptor d) {}
+                    void afterSuite(TestDescriptor d, TestResult r) {}
+                    void beforeTest(TestDescriptor d) {
+                        LgEvents.emit('test_started', [class: d.className, method: d.name])
+                    }
+                    void afterTest(TestDescriptor d, TestResult r) {
+                        String message = null
+                        if (r.resultType == TestResult.ResultType.FAILURE) {
+                            def ex = r.exceptions ? r.exceptions[0] : null
+                            message = LgEvents.firstLine(ex?.message ?: ex?.toString())
+                        }
+                        LgEvents.emit('test_finished', [class: d.className, method: d.name,
+                                                         result: r.resultType.name(),
+                                                         duration_ms: r.endTime - r.startTime,
+                                                         message: message])
+                    }
+                })
+            } catch (Throwable ignored) {
+            }
+        }
+    }
+} catch (Throwable ignored) {
+}
+
+// build_finished.
+if (!configCacheRequested) try {
+    gradle.buildFinished { result ->
+        LgEvents.emitFinished(result.failure == null, LgEvents.rootMessage(result.failure))
+    }
+} catch (Throwable ignored) {
+}
+
+}  // root build only

@@ -37,7 +37,7 @@ lazygradle = "app:main"
 py-modules = ["app", "logging_config"]
 
 [tool.setuptools.packages.find]
-include = ["ui*", "gradle*"]
+include = ["ui*", "gradle*", "cli*", "mcp_server*"]
 
 [tool.setuptools.package-data]
-"*" = ["*.json", "*.txt", "*.css", "*.tcss"]
+"*" = ["*.json", "*.txt", "*.css", "*.tcss", "*.gradle"]

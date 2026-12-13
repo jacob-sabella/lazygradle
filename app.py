@@ -1,14 +1,17 @@
-from gradle.gradle_manager import GradleManager
-from logging_config import configure_logging
-from ui.lazy_gradle_app import LazyGradleApp
-
-configure_logging()
+import sys
 
 
-def main():
-    gradle_manager = GradleManager()
-    LazyGradleApp(gradle_manager).run()
+def main() -> int:
+    """Console entry point: TUI without a subcommand, headless CLI otherwise.
+
+    Textual is imported lazily (only when the TUI launches) so headless
+    subcommands start fast and work without a TTY. Logging is configured by
+    cli.main.main().
+    """
+    from cli.main import main as cli_main
+
+    return cli_main()
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())
