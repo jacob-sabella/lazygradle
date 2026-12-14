@@ -81,7 +81,7 @@ jobs:
 
       - name: Upload captures
         if: always() && matrix.neovim == 'stable'
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@v7
         with:
           name: e2e-captures
           path: e2e-captures
